@@ -1,0 +1,136 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>数字記憶テスト</title>
+<style>
+:root{color-scheme:light;--ink:#172033;--muted:#667085;--line:#dce2ea;--accent:#315ee8;--bg:#f4f6fb}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--ink);font-family:system-ui,-apple-system,"Noto Sans JP",sans-serif;padding:22px 14px}
+main{max-width:520px;margin:0 auto}
+header{text-align:center;margin:10px 0 22px}
+h1{font-size:26px;margin:0 0 7px}
+header p{margin:0;color:var(--muted);font-size:14px}
+.card{background:white;border:1px solid var(--line);border-radius:18px;padding:22px;box-shadow:0 5px 22px #18274a0b}
+.status{display:flex;justify-content:space-between;color:var(--muted);font-size:13px;margin-bottom:14px}
+.stage{min-height:190px;display:flex;flex-direction:column;align-items:center;justify-content:center;text-align:center;gap:13px}
+.instruction{font-weight:650}
+.timer{font-size:32px;font-weight:800;font-variant-numeric:tabular-nums}
+.digits{font-size:clamp(27px,7vw,40px);font-weight:800;letter-spacing:2px;line-height:1.5;overflow-wrap:anywhere;font-variant-numeric:tabular-nums}
+.sub{font-size:13px;color:var(--muted)}
+button{border:0;border-radius:12px;padding:14px 18px;background:var(--accent);color:white;font-size:16px;font-weight:700;width:100%;cursor:pointer}
+button:disabled{opacity:.5;cursor:not-allowed}
+input{width:100%;border:1px solid var(--line);border-radius:11px;padding:13px;font-size:18px;background:white;color:var(--ink)}
+input:focus{outline:2px solid #9db3ff;border-color:var(--accent)}
+.field{display:grid;gap:7px;margin:15px 0}
+label{font-size:14px;font-weight:650}
+.hidden{display:none!important}
+.result-score{text-align:center;font-size:42px;font-weight:850;margin:6px 0}
+.result-name{text-align:center;color:var(--muted);font-size:15px;margin-bottom:8px}
+.comparison{margin:17px 0;padding:15px;border:1px solid var(--line);border-radius:12px}
+.comparison .digits{font-size:clamp(22px,6vw,32px);text-align:center;letter-spacing:1px}
+.legend{text-align:center;font-size:12px;color:var(--muted);margin-top:9px}
+.good{color:#159455}.bad{color:#d34a4a}
+.note{font-size:12px;color:var(--muted);line-height:1.6;margin-top:16px}
+.actions{display:grid;gap:10px;margin-top:16px}
+.secondary{background:white;color:var(--ink);border:1px solid var(--line)}
+</style>
+</head>
+<body>
+<main>
+<header><h1>数字記憶テスト</h1><p>20桁の数字を覚えて、正確に入力しよう</p></header>
+<section class="card">
+  <div class="status"><span id="phase">待機中</span><span>全20点</span></div>
+  <div class="stage">
+    <div class="instruction" id="instruction">スタートすると20桁の数字が表示されます</div>
+    <div class="timer" id="timer">20</div>
+    <div class="digits" id="display">準備OK？</div>
+    <div class="sub" id="subtext">表示時間は20秒です</div>
+  </div>
+  <div id="nameArea" class="field">
+    <label for="name">名前</label><input id="name" maxlength="30" autocomplete="name" placeholder="名前を入力してください">
+  </div>
+  <button id="start">スタート</button>
+  <div id="entryArea" class="hidden">
+    <div class="field">
+      <label for="answer">覚えた数字を入力（20桁）</label>
+      <input id="answer" type="text" inputmode="numeric" autocomplete="off" maxlength="20" placeholder="数字を入力">
+      <div class="sub" style="text-align:right"><span id="count">0</span> / 20桁</div>
+    </div>
+    <button id="submit">回答する</button>
+  </div>
+  <div id="resultArea" class="hidden">
+    <div class="result-name" id="resultName"></div>
+    <div class="result-score" id="score">0 / 20点</div>
+    <div class="sub" style="text-align:center" id="accuracy"></div>
+    <div class="comparison">
+      <div class="sub" style="text-align:center">正解の数字</div>
+      <div class="digits" id="targetLine"></div>
+      <div class="sub" style="text-align:center;margin-top:12px">あなたの回答</div>
+      <div class="digits" id="answerLine"></div>
+      <div class="legend">緑：正しい位置と数字 ／ 赤：不一致・未入力</div>
+    </div>
+    <button id="retry">もう一度挑戦する</button>
+  </div>
+  <p class="note">採点方法：正解と同じ位置に同じ数字を入力できたら1点。位置が違う場合や未入力は0点です。入力した名前と結果はこの画面に表示されるだけで、サーバーには送信・保存されません。</p>
+</section>
+</main>
+<script>
+(() => {
+ const $=id=>document.getElementById(id);
+ let secret='',state='idle',clock=null;
+ const show=(id,yes)=>$(id).classList.toggle('hidden',!yes);
+ function stop(){if(clock){clearInterval(clock);clock=null;}}
+ function countdown(seconds,node,done){
+   stop();const end=Date.now()+seconds*1000;
+   const tick=()=>{const left=Math.max(0,Math.ceil((end-Date.now())/1000));$(node).textContent=left;if(left===0){stop();done();}};
+   tick();clock=setInterval(tick,100);
+ }
+ function begin(){
+   const name=$('name').value.trim();
+   if(!name){$('name').focus();$('name').setCustomValidity('名前を入力してください');$('name').reportValidity();$('name').setCustomValidity('');return;}
+   stop();secret=Array.from({length:20},()=>Math.floor(Math.random()*10)).join('');state='memory';
+   show('nameArea',false);show('start',false);show('entryArea',false);show('resultArea',false);
+   $('phase').textContent='記憶中';$('instruction').textContent='この20桁を覚えてください';
+   $('display').textContent=secret;$('timer').textContent='20';$('subtext').textContent='数字は20秒後に自動で消えます';
+   countdown(20,'timer',enterAnswer);
+ }
+ function enterAnswer(){
+   if(state!=='memory')return;state='answer';
+   $('phase').textContent='入力中';$('instruction').textContent='覚えた数字を入力してください';
+   $('display').textContent='数字は消えました';$('timer').textContent='30';$('subtext').textContent='制限時間内に入力してください';
+   show('entryArea',true);$('answer').value='';$('count').textContent='0';$('answer').focus();
+   countdown(30,'timer',finish);
+ }
+ function finish(){
+   if(state!=='answer')return;state='done';stop();
+   const entered=$('answer').value.slice(0,20);let score=0;
+   const targetHTML=[],answerHTML=[];
+   for(let i=0;i<20;i++){
+     const ok=entered[i]!==undefined&&entered[i]===secret[i];if(ok)score++;
+     targetHTML.push(`<span class="${ok?'good':'bad'}">${secret[i]}</span>`);
+     answerHTML.push(`<span class="${ok?'good':'bad'}">${entered[i]??'－'}</span>`);
+   }
+   $('phase').textContent='結果';$('instruction').textContent='テスト終了';
+   $('timer').textContent='終了';$('display').textContent='採点が完了しました';$('subtext').textContent='結果を確認してください';
+   $('resultName').textContent='名前：'+$('name').value.trim();
+   $('score').textContent=score+' / 20点';$('accuracy').textContent='正答率：'+(score*5)+'%';
+   $('targetLine').innerHTML=targetHTML.join('');$('answerLine').innerHTML=answerHTML.join('');
+   show('entryArea',false);show('resultArea',true);
+ }
+ function reset(){
+   stop();state='idle';secret='';$('phase').textContent='待機中';$('instruction').textContent='スタートすると20桁の数字が表示されます';
+   $('timer').textContent='20';$('display').textContent='準備OK？';$('subtext').textContent='表示時間は20秒です';
+   show('nameArea',true);show('start',true);show('entryArea',false);show('resultArea',false);
+   $('name').value='';$('answer').value='';
+ }
+ $('start').addEventListener('click',begin);
+ $('submit').addEventListener('click',finish);
+ $('retry').addEventListener('click',reset);
+ $('answer').addEventListener('input',()=>{$('answer').value=$('answer').value.replace(/\D/g,'').slice(0,20);$('count').textContent=$('answer').value.length;});
+ $('answer').addEventListener('keydown',e=>{if(e.key==='Enter')finish();});
+})();
+</script>
+</body>
+</html>
